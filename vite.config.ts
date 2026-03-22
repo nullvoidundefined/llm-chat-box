@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-  envPrefix: ["VITE_", "ANTHROPIC_"],
+  envPrefix: ["VITE_"],
   server: {
     port: 5173,
   },
