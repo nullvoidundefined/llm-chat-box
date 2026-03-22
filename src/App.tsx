@@ -2,15 +2,18 @@ import { useState, useCallback, useRef } from "react";
 import Anthropic from "@anthropic-ai/sdk";
 import { ChatBox } from "./components/ChatBox";
 import type { Message, SendPayload } from "./components/ChatBox";
+import { mockStream } from "./lib/mockStream";
 
 const STORAGE_KEY = "chatbox_anthropic_key";
+const MOCK_SENTINEL = "__mock__";
 
-function ApiKeySetup({
-  onKey,
-}: {
-  onKey: (key: string) => void;
-}) {
+const sharedFontFamily =
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+function ApiKeySetup({ onKey }: { onKey: (key: string) => void }) {
   const [value, setValue] = useState("");
+  const valid = value.startsWith("sk-ant-");
+
   return (
     <div
       style={{
@@ -21,26 +24,26 @@ function ApiKeySetup({
         height: "100%",
         gap: "16px",
         padding: "24px",
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontFamily: sharedFontFamily,
       }}
     >
-      <div style={{ textAlign: "center", maxWidth: "400px" }}>
+      <div style={{ textAlign: "center", maxWidth: "420px" }}>
         <h2 style={{ margin: "0 0 8px", fontSize: "20px" }}>
           LLM Chat Box Demo
         </h2>
         <p style={{ margin: "0 0 20px", color: "#6b7280", fontSize: "14px" }}>
-          Enter your Anthropic API key to start chatting. The key is stored only
-          in your browser's session storage and never sent anywhere except
-          Anthropic's API.
+          Enter an Anthropic API key to chat with Claude, or use mock mode to
+          test with streamed Lorem Ipsum responses.
         </p>
-        <div style={{ display: "flex", gap: "8px" }}>
+
+        {/* API key row */}
+        <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
           <input
             type="password"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && value.startsWith("sk-ant-")) onKey(value);
+              if (e.key === "Enter" && valid) onKey(value);
             }}
             placeholder="sk-ant-api03-..."
             style={{
@@ -53,42 +56,77 @@ function ApiKeySetup({
             }}
           />
           <button
-            onClick={() => {
-              if (value.startsWith("sk-ant-")) onKey(value);
-            }}
-            disabled={!value.startsWith("sk-ant-")}
+            onClick={() => { if (valid) onKey(value); }}
+            disabled={!valid}
             style={{
               padding: "8px 16px",
-              background: value.startsWith("sk-ant-") ? "#3b82f6" : "#e5e7eb",
-              color: value.startsWith("sk-ant-") ? "#fff" : "#9ca3af",
+              background: valid ? "#3b82f6" : "#e5e7eb",
+              color: valid ? "#fff" : "#9ca3af",
               border: "none",
               borderRadius: "8px",
               fontSize: "14px",
-              cursor: value.startsWith("sk-ant-") ? "pointer" : "not-allowed",
+              cursor: valid ? "pointer" : "not-allowed",
+              whiteSpace: "nowrap",
             }}
           >
-            Start
+            Connect
           </button>
         </div>
-        {value && !value.startsWith("sk-ant-") && (
-          <p style={{ margin: "8px 0 0", color: "#ef4444", fontSize: "12px" }}>
+
+        {value && !valid && (
+          <p style={{ margin: "0 0 10px", color: "#ef4444", fontSize: "12px" }}>
             Key should start with "sk-ant-"
           </p>
         )}
+
+        {/* Divider */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            margin: "4px 0 12px",
+            color: "#9ca3af",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ flex: 1, height: "1px", background: "#e5e7eb" }} />
+          or
+          <div style={{ flex: 1, height: "1px", background: "#e5e7eb" }} />
+        </div>
+
+        {/* Mock mode */}
+        <button
+          onClick={() => onKey(MOCK_SENTINEL)}
+          style={{
+            width: "100%",
+            padding: "8px 16px",
+            background: "#f3f4f6",
+            color: "#374151",
+            border: "1.5px solid #e5e7eb",
+            borderRadius: "8px",
+            fontSize: "14px",
+            cursor: "pointer",
+          }}
+        >
+          Use mock mode (Lorem Ipsum streaming)
+        </button>
       </div>
     </div>
   );
 }
 
 export default function App() {
-  const storedKey =
+  const stored =
     typeof sessionStorage !== "undefined"
-      ? sessionStorage.getItem(STORAGE_KEY) ?? ""
+      ? (sessionStorage.getItem(STORAGE_KEY) ?? "")
       : "";
-  const [apiKey, setApiKey] = useState(storedKey);
+  const [apiKey, setApiKey] = useState(stored);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const isMock = apiKey === MOCK_SENTINEL;
 
   const handleApiKey = useCallback((key: string) => {
     sessionStorage.setItem(STORAGE_KEY, key);
@@ -123,43 +161,47 @@ export default function App() {
       abortRef.current = controller;
 
       try {
-        const client = new Anthropic({
-          apiKey,
-          dangerouslyAllowBrowser: true,
-        });
-
-        // Build conversation history from current messages + new user message
-        const history = [...messages, userMessage]
-          .filter((m) => m.content.trim())
-          .map((m) => ({
-            role: m.role as "user" | "assistant",
-            content: m.content,
-          }));
-
-        const stream = client.messages.stream({
-          model: "claude-sonnet-4-6",
-          max_tokens: 4096,
-          messages: history,
-        });
-
-        let accumulated = "";
-
-        for await (const chunk of stream) {
-          if (controller.signal.aborted) break;
-
-          if (
-            chunk.type === "content_block_delta" &&
-            chunk.delta.type === "text_delta"
-          ) {
-            accumulated += chunk.delta.text;
-            const snapshot = accumulated;
+        if (isMock) {
+          // --- Mock streaming ---
+          for await (const chunk of mockStream()) {
+            if (controller.signal.aborted) break;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? { ...m, content: snapshot, status: "sending" }
+                  ? { ...m, content: m.content + chunk, status: "sending" }
                   : m
               )
             );
+          }
+        } else {
+          // --- Anthropic streaming ---
+          const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+
+          const history = [...messages, userMessage]
+            .filter((m) => m.content.trim())
+            .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+          const stream = client.messages.stream({
+            model: "claude-sonnet-4-6",
+            max_tokens: 4096,
+            messages: history,
+          });
+
+          for await (const chunk of stream) {
+            if (controller.signal.aborted) break;
+            if (
+              chunk.type === "content_block_delta" &&
+              chunk.delta.type === "text_delta"
+            ) {
+              const text = chunk.delta.text;
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, content: m.content + text, status: "sending" }
+                    : m
+                )
+              );
+            }
           }
         }
 
@@ -170,17 +212,12 @@ export default function App() {
         );
       } catch (err) {
         if (controller.signal.aborted) return;
-        console.error("Anthropic API error:", err);
-        const errMsg =
-          err instanceof Error ? err.message : "An unknown error occurred.";
+        console.error("Stream error:", err);
+        const msg = err instanceof Error ? err.message : "An unknown error occurred.";
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? {
-                  ...m,
-                  content: `Error: ${errMsg}`,
-                  status: "error",
-                }
+              ? { ...m, content: `Error: ${msg}`, status: "error" }
               : m
           )
         );
@@ -189,18 +226,15 @@ export default function App() {
         abortRef.current = null;
       }
     },
-    [apiKey, isStreaming, messages]
+    [apiKey, isMock, isStreaming, messages]
   );
 
   const handleRetry = useCallback(
     (messageId: string) => {
-      // Find the user message before this assistant message
       const idx = messages.findIndex((m) => m.id === messageId);
       if (idx < 1) return;
       const userMsg = messages[idx - 1];
       if (userMsg.role !== "user") return;
-
-      // Remove the failed assistant message and re-send
       setMessages((prev) => prev.filter((m) => m.id !== messageId));
       handleSend({ text: userMsg.content, markdown: userMsg.content, files: [] });
     },
@@ -224,7 +258,6 @@ export default function App() {
         background: "#f9fafb",
       }}
     >
-      {/* Header */}
       <div
         style={{
           display: "flex",
@@ -237,14 +270,7 @@ export default function App() {
         }}
       >
         <div>
-          <span
-            style={{
-              fontWeight: 600,
-              fontSize: "15px",
-              fontFamily:
-                '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-            }}
-          >
+          <span style={{ fontWeight: 600, fontSize: "15px", fontFamily: sharedFontFamily }}>
             LLM Chat Box Demo
           </span>
           <span
@@ -252,12 +278,26 @@ export default function App() {
               marginLeft: "8px",
               fontSize: "12px",
               color: "#6b7280",
-              fontFamily:
-                '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+              fontFamily: sharedFontFamily,
             }}
           >
-            claude-sonnet-4-6
+            {isMock ? "mock mode" : "claude-sonnet-4-6"}
           </span>
+          {isMock && (
+            <span
+              style={{
+                marginLeft: "6px",
+                fontSize: "11px",
+                background: "#fef3c7",
+                color: "#92400e",
+                padding: "1px 6px",
+                borderRadius: "4px",
+                fontFamily: sharedFontFamily,
+              }}
+            >
+              MOCK
+            </span>
+          )}
         </div>
         <button
           onClick={() => {
@@ -274,25 +314,23 @@ export default function App() {
             fontSize: "12px",
             cursor: "pointer",
             color: "#6b7280",
-            fontFamily:
-              '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            fontFamily: sharedFontFamily,
           }}
         >
-          Change key
+          Change mode
         </button>
       </div>
 
-      {/* Chat */}
       <div style={{ flex: 1, minHeight: 0 }}>
         <ChatBox
           messages={messages}
           onSend={handleSend}
           onRetry={handleRetry}
           isStreaming={isStreaming}
-          placeholder="Message Claude..."
+          placeholder={isMock ? "Ask anything (mock mode)..." : "Message Claude..."}
           theme={{
-            colors: { accent: "#6366f1" },
-            labels: { assistant: "Claude" },
+            colors: { accent: isMock ? "#8b5cf6" : "#6366f1" },
+            labels: { assistant: isMock ? "Mock" : "Claude" },
           }}
         />
       </div>
