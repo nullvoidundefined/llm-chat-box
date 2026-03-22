@@ -1,6 +1,6 @@
 # LLM Chat Box
 
-A controlled, reusable React chat component powered by Meta's Lexical editor, demoed with Anthropic's Claude API.
+A controlled, reusable React chat component powered by Meta's Lexical editor, wired to Anthropic's Claude API.
 
 ## Quick Start
 
@@ -16,19 +16,21 @@ npm install
 > ```
 > Then re-run `npm install`.
 
-### 2. Start the dev server
+### 2. Add your API key
+
+Create a `.env` file in the project root:
+
+```
+VITE_ANTHROPIC_API_KEY=sk-ant-...
+```
+
+### 3. Start the dev server
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-### 3. Enter your Anthropic API key
-
-When the app loads, you'll be prompted for an Anthropic API key. It is stored only in `sessionStorage` (cleared when you close the tab) and sent exclusively to Anthropic's API — it never touches any other server.
-
-Get a key at [console.anthropic.com](https://console.anthropic.com).
+Open [http://localhost:5173](http://localhost:5173). The app loads straight into the chat — no setup screen.
 
 ---
 
@@ -37,6 +39,9 @@ Get a key at [console.anthropic.com](https://console.anthropic.com).
 ```
 src/
   components/
+    App/
+      App.tsx                  # Root app shell (header + ChatBox layout)
+
     ChatBox/
       ChatBox.tsx              # Root component — layout + context wiring
       ChatBox.types.ts         # All public TypeScript interfaces
@@ -67,8 +72,11 @@ src/
         mergeTheme.ts          # Deep merge utility
         useTheme.ts            # Consumer hook
 
-  App.tsx                      # Demo app with Anthropic integration
+  hooks/
+    useAnthropicChat.ts        # Anthropic streaming, retry logic, overload handling
+
   main.tsx
+  vite-env.d.ts                # ImportMetaEnv type declaration
 ```
 
 ---
@@ -94,12 +102,10 @@ function MyApp() {
     };
     setMessages(prev => [...prev, userMsg]);
 
-    // Add assistant placeholder
     const assistantId = crypto.randomUUID();
     setMessages(prev => [...prev, { id: assistantId, role: "assistant", content: "" }]);
     setIsStreaming(true);
 
-    // Stream from your LLM
     for await (const chunk of yourLLM(payload.markdown)) {
       setMessages(prev =>
         prev.map(m => m.id === assistantId ? { ...m, content: m.content + chunk } : m)
@@ -110,11 +116,7 @@ function MyApp() {
 
   return (
     <div style={{ height: "100vh" }}>
-      <ChatBox
-        messages={messages}
-        onSend={handleSend}
-        isStreaming={isStreaming}
-      />
+      <ChatBox messages={messages} onSend={handleSend} isStreaming={isStreaming} />
     </div>
   );
 }
@@ -173,7 +175,7 @@ interface SendPayload {
       userBubbleText: "#3b0764",
     },
     labels: {
-      assistant: "AI",
+      assistant: "Claude",
       user: "Me",
     },
     spacing: {
@@ -185,7 +187,21 @@ interface SendPayload {
 />
 ```
 
-All theme keys are optional — any values you provide are merged with the defaults.
+All theme keys are optional — values are deep-merged with the defaults.
+
+---
+
+## Anthropic Integration (`useAnthropicChat`)
+
+The `useAnthropicChat` hook in `src/hooks/useAnthropicChat.ts` handles all API interaction:
+
+- Streams responses token-by-token using `@anthropic-ai/sdk`
+- Sends the full conversation history on each request
+- Retries up to 4 times with exponential backoff on `overloaded_error` responses
+- Surfaces friendly error messages for API failures
+- Exposes `{ messages, isStreaming, handleSend, handleRetry }`
+
+The API key is read from `import.meta.env.VITE_ANTHROPIC_API_KEY` at startup.
 
 ---
 
@@ -193,8 +209,7 @@ All theme keys are optional — any values you provide are merged with the defau
 
 - **Rich text**: `**bold**`, `*italic*`, `` `inline code` ``, ` ``` ` code blocks
 - **Key bindings**:
-  - `Enter` → send message
-  - `Shift+Enter` → newline
+  - `Enter` → send, `Shift+Enter` → newline
   - `Cmd/Ctrl+B` → bold, `Cmd/Ctrl+I` → italic, `Cmd/Ctrl+E` → inline code
   - `Cmd/Ctrl+Z` / `Cmd/Ctrl+Shift+Z` → undo / redo
 - **File attachment**: attach button, drag-and-drop onto the chat area, or paste from clipboard
@@ -218,4 +233,4 @@ All theme keys are optional — any values you provide are merged with the defau
 |---------|---------|
 | `lexical` + `@lexical/*` | Rich-text editor engine |
 | `react-markdown` + `remark-gfm` | Markdown rendering in message bubbles |
-| `@anthropic-ai/sdk` | Anthropic Claude API client (demo app only) |
+| `@anthropic-ai/sdk` | Anthropic Claude API client |
