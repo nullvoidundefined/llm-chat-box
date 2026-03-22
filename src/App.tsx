@@ -119,8 +119,8 @@ function ApiKeySetup({ onKey }: { onKey: (key: string) => void }) {
 export default function App() {
   const stored =
     typeof sessionStorage !== "undefined"
-      ? (sessionStorage.getItem(STORAGE_KEY) ?? "")
-      : "";
+      ? (sessionStorage.getItem(STORAGE_KEY) ?? MOCK_SENTINEL)
+      : MOCK_SENTINEL;
   const [apiKey, setApiKey] = useState(stored);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
